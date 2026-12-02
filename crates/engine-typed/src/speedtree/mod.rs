@@ -30,6 +30,9 @@
 //! - [`speedtreert`]: the public tree interface and its helpers for instances, geometry,
 //!   file loading, camera, lighting and wind.
 
+//! - [`branch_sort`]: branch-pointer sorting and word/vector range operations.
+//! - [`frond_vectors`]: frond guide, vertex and texture vector operations.
+
 use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
