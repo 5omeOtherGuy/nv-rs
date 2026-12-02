@@ -27,6 +27,9 @@
 //! - [`run_00b32410`]: the translation file `run_00b32410.rs`, the `std::vector` code for 16-bit
 //!   and 32-bit elements and nested vectors of both, and `CWindEngine`'s constructor and its
 //!   wind-strength and wind-info setters.
+//! - [`treeengine`]: tree parsing, geometry and LOD construction, and transient data.
+//! - [`leaf_reduction`]: leaf pairing and merging, and the pair and bit vectors they use.
+//! - [`checked_vectors`]: checked iterators and storage operations for pairs and bits.
 
 use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
