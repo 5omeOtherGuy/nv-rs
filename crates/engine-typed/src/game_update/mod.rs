@@ -38,9 +38,26 @@
 //! - [`controls`]: the controls' state the update asks for every key (`00a24660` and the device
 //!   queries `00a24560`, `00a24180`, `00a23a50`, `00a23e10`, `00a24080`), the presses
 //!   (`00a24280`, `00a23d40`) and the gamepad's axes (`00a23390`).
+//! - [`player_steps`]: the player's per-frame steps the update asks every frame: its animations
+//!   (`00950a60`, `00950930`) and their movement (`Actor::UpdateAnimationMovement`, `008885e0`),
+//!   its 3D (`00950b60`), the temporary views and the view switch (`00950530`, `009503d0`,
+//!   `00950110`), the action list (`00963e00`, `00963bf0`), the picked and dropped references
+//!   (`00962d00`, `00962350`, `00954910`), the character controller's bodies (`00967950`,
+//!   `00967a00`, `009678a0`), the border region (`00947b10`, `00947c90`), the combat state
+//!   (`009444d0`), the greeting timer (`00953ce0`, `00953d00`, `00953d40`), the actor value sum
+//!   (`0093ac20`), a health test (`00954cc0`), the player mover's side vector, turn timer and move
+//!   mode (`009ea570`, `009ea2f0`, `009ea3e0`) and the player's small readers (`009442a0`,
+//!   `00944320`, `009443a0`, `00944430`).
 //! - [`readers`]: the small readers and setters the update asks every frame (settings' values,
 //!   singletons, the player's view and control bytes, the moving tests, an animation's speed, the
 //!   platform swap, a weapon's and a form's flags).
+//! - [`script_blocks`]: the scripts' block tests, which the script runner (`005e1550`) asks every
+//!   frame for every `Begin` block of every script that runs (`GameMode` `005c42a0`, `MenuMode`
+//!   `005c4240`, `OnActivate` `005ca3f0` and the other 31 handlers of the block types' table),
+//!   the event flags' body and the event list's test (`005ca1c0`, `005a8ef0`, `005a8d20`), a
+//!   reference's action flags (`00572d30`, `00572db0`), the menu mode's condition (`0059c380`)
+//!   and the command record lookup the runner asks for every command line (`005b1120`). The
+//!   runner answers the table's word in place when it holds one of these handlers.
 //!
 //! **Native.** The exe's order of work and every call that does work stay the exe's. The folded
 //! getters the exe calls for a field are read in place: `TES::GetInteriorCell` (`005f36f0`, the
@@ -105,7 +122,9 @@ pub mod controls;
 pub mod frame;
 pub mod image_space;
 pub mod player;
+pub mod player_steps;
 pub mod readers;
+pub mod script_blocks;
 pub mod scripts;
 
 /// This family's bit: what each `typed_call!` of it names. Id 48: the next free after the families
@@ -257,6 +276,80 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0064_50c0, readers::is_melee(u32) -> bool),
         entry!(0x0050_d4a0, readers::flag_10(u32) -> bool),
         entry!(0x004a_d030, readers::biped_flag_2000(u32) -> bool),
+        entry!(0x0095_0a60, player_steps::animation(u32, u8) -> u32),
+        entry!(0x0095_0b60, player_steps::player_3d(u32) -> u32),
+        entry!(0x0094_42a0, player_steps::float_10c(u32) -> f32),
+        entry!(0x0094_4320, player_steps::word_688(u32) -> u32),
+        entry!(0x0094_43a0, player_steps::counter_attack_timer(u32) -> f32),
+        entry!(0x0094_4430, player_steps::flag_20000(u32) -> bool),
+        entry!(0x0096_3e00, player_steps::remove_player_action(u32, u32, u32)),
+        entry!(0x0096_3bf0, player_steps::age_actions(u32)),
+        entry!(0x0096_7950, player_steps::standing_reference(u32) -> u32),
+        entry!(0x0096_7a00, player_steps::bumped_reference(u32) -> u32),
+        entry!(0x0096_78a0, player_steps::standing_on_furniture(u32) -> bool),
+        entry!(0x0096_2d00, player_steps::update_picked(u32)),
+        entry!(0x0096_2350, player_steps::activate_dropped(u32)),
+        entry!(0x0095_4910, player_steps::set_flag_400000(u32, u8)),
+        entry!(0x0094_7b10, player_steps::check_border_region(u32)),
+        entry!(0x0094_7c90, player_steps::set_last_good_position(u32)),
+        entry!(0x0094_44d0, player_steps::update_player_combat(u32, f32)),
+        entry!(0x0095_3ce0, player_steps::reset_greet(u32)),
+        entry!(0x0095_3d00, player_steps::greet_timeout(u32)),
+        entry!(0x0095_3d40, player_steps::greet_timer(u32)),
+        entry!(0x0095_0530, player_steps::update_temp_first_person(u32)),
+        entry!(0x0095_03d0, player_steps::update_temp_third_person(u32)),
+        entry!(0x0095_0110, player_steps::set_first_person(u32, u8) -> bool),
+        entry!(0x0095_4cc0, player_steps::below_value_2e(u32) -> bool),
+        entry!(0x0093_ac20, player_steps::actor_value_sum(u32, u32) -> i32),
+        entry!(0x0095_0930, player_steps::update_animations(u32)),
+        entry!(0x009e_a570, player_steps::set_side(u32, u32)),
+        entry!(0x009e_a2f0, player_steps::update_turn_timer(u32, f32)),
+        entry!(0x009e_a3e0, player_steps::force_move_mode(u32, u32)),
+        entry!(0x0088_85e0, player_steps::update_animation_movement(u32, u32, f32)),
+        entry!(0x005c_42a0, script_blocks::game_mode(script_blocks::Command) -> bool),
+        entry!(0x005c_4240, script_blocks::menu_mode(script_blocks::Command) -> bool),
+        entry!(0x005c_a3f0, script_blocks::on_activate(script_blocks::Command) -> bool),
+        entry!(0x005c_a200, script_blocks::on_add(script_blocks::Command) -> bool),
+        entry!(0x005c_a2d0, script_blocks::on_equip(script_blocks::Command) -> bool),
+        entry!(0x005c_a330, script_blocks::on_unequip(script_blocks::Command) -> bool),
+        entry!(0x005c_a390, script_blocks::on_drop(script_blocks::Command) -> bool),
+        entry!(0x005c_a950, script_blocks::say_to_done(script_blocks::Command) -> bool),
+        entry!(0x005c_a670, script_blocks::on_hit(script_blocks::Command) -> bool),
+        entry!(0x005c_a6e0, script_blocks::on_hit_with(script_blocks::Command) -> bool),
+        entry!(0x005c_a800, script_blocks::on_death(script_blocks::Command) -> bool),
+        entry!(0x005c_a8d0, script_blocks::on_murder(script_blocks::Command) -> bool),
+        entry!(0x005c_a930, script_blocks::on_combat_end(script_blocks::Command) -> bool),
+        entry!(0x005c_a9b0, script_blocks::on_package_start(script_blocks::Command) -> bool),
+        entry!(0x005c_aa20, script_blocks::on_package_done(script_blocks::Command) -> bool),
+        entry!(0x005c_42e0, script_blocks::script_effect_start(script_blocks::Command) -> bool),
+        entry!(0x005c_4320, script_blocks::script_effect_finish(script_blocks::Command) -> bool),
+        entry!(0x005c_4360, script_blocks::script_effect_update(script_blocks::Command) -> bool),
+        entry!(0x005c_aa90, script_blocks::on_package_change(script_blocks::Command) -> bool),
+        entry!(0x005c_ab00, script_blocks::on_load(script_blocks::Command) -> bool),
+        entry!(0x005c_ab60, script_blocks::on_magic_effect_hit(script_blocks::Command) -> bool),
+        entry!(0x005c_a260, script_blocks::on_sell(script_blocks::Command) -> bool),
+        entry!(0x005c_abd0, script_blocks::on_trigger(script_blocks::Command) -> bool),
+        entry!(0x005c_a860, script_blocks::on_start_combat(script_blocks::Command) -> bool),
+        entry!(0x005c_ac40, script_blocks::on_trigger_enter(script_blocks::Command) -> bool),
+        entry!(0x005c_acb0, script_blocks::on_trigger_leave(script_blocks::Command) -> bool),
+        entry!(0x005c_ab30, script_blocks::on_reset(script_blocks::Command) -> bool),
+        entry!(0x005c_a540, script_blocks::on_open(script_blocks::Command) -> bool),
+        entry!(0x005c_a570, script_blocks::on_close(script_blocks::Command) -> bool),
+        entry!(0x005c_a5a0, script_blocks::on_grab(script_blocks::Command) -> bool),
+        entry!(0x005c_a5d0, script_blocks::on_release(script_blocks::Command) -> bool),
+        entry!(
+            0x005c_a600,
+            script_blocks::on_destruction_stage_change(script_blocks::Command) -> bool
+        ),
+        entry!(0x005c_a510, script_blocks::on_fire(script_blocks::Command) -> bool),
+        entry!(0x005c_a470, script_blocks::on_npc_activate(script_blocks::Command) -> bool),
+        entry!(0x005c_a1c0, script_blocks::event_flag(u32, u32, u32, u32, u32)),
+        entry!(0x005a_8ef0, script_blocks::has_event(u32, u32, u32) -> bool),
+        entry!(0x005a_8d20, script_blocks::add_event(u32, u32)),
+        entry!(0x0057_2d30, script_blocks::has_action(u32, u32) -> bool),
+        entry!(0x0057_2db0, script_blocks::clear_action(u32, u32)),
+        entry!(0x0059_c380, script_blocks::menu_mode_condition(u32, u32, u32, u32) -> bool),
+        entry!(0x005b_1120, script_blocks::function_definition(i32) -> u32),
     ]
 }
 
