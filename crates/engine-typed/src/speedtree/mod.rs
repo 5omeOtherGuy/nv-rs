@@ -14,6 +14,8 @@
 //! - [`branch`]: the Xbox PDB unit `SpeedTree/branch`, the branch builder (`CIdvBranch::Compute` and what it
 //!   calls: the vertices, rings, normals, flares, buds and leaves), the `CVec3` and `CRotTransform`
 //!   maths and the unit's `std::vector` code.
+//! - [`frondengine`]: the Xbox PDB unit `SpeedTree/frondengine`, the fronds: their settings and
+//!   textures, the guides and their detail levels, and the blade and cross-section geometry.
 //! - [`indexedgeometry`]: the Xbox PDB unit `SpeedTree/indexedgeometry`, the geometry the branches fill: its
 //!   detail levels and strips, the per-vertex arrays and the wind effect.
 //! - [`spline`]: the Xbox PDB unit `SpeedTree/idvspline` (`idvspline.rs`), the Bézier curves,
