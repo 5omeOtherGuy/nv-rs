@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use super::{indexedgeometry, run_00b0eca0, run_00b32410, FAMILY};
+use super::{frondengine, indexedgeometry, run_00b0eca0, run_00b32410, FAMILY};
 use crate::{crt, forms, image, scene};
 use engine_core::cxx_exception::{caught_as, try_catch, Thrown, STD_EXCEPTION_NAME};
 use engine_core::ptr::{Field, Ptr};
@@ -415,7 +415,11 @@ pub fn compute(e: &mut Engine, this: Ptr<CSpeedTreeRT>, matrix: Ptr, seed: u32, 
             let lighting = e.get(this, CSpeedTreeRT::m_pLightingEngine);
             let frond_geometry = e.get(this, CSpeedTreeRT::m_pFrondGeometry);
             let frond_engine = e.get(this, CSpeedTreeRT::m_pFrondEngine);
-            e.call(0x00b1_8fd0, &args![frond_engine, frond_geometry, lighting]);
+            typed_call!(
+                FAMILY,
+                0x00b1_8fd0,
+                frondengine::compute(e, frond_engine, frond_geometry, lighting)
+            );
             let frond_geometry = e.get(this, CSpeedTreeRT::m_pFrondGeometry);
             let levels = e.mem.u16(frond_geometry.addr() + 0x20);
             e.set(this, CSpeedTreeRT::m_usNumFrondLodLevels, levels);
@@ -912,7 +916,11 @@ pub fn load_tree_from_memory(e: &mut Engine, this: Ptr<CSpeedTreeRT>, data: u32,
                                 }
                                 13000 => {
                                     let frond_engine = e.get(this, CSpeedTreeRT::m_pFrondEngine);
-                                    e.call(0x00b1_8340, &args![frond_engine, access]);
+                                    typed_call!(
+                                        FAMILY,
+                                        0x00b1_8340,
+                                        frondengine::parse(e, frond_engine, access)
+                                    );
                                 }
                                 15000 => {
                                     e.call(0x00b2_d090, &args![engine, access]);
@@ -994,7 +1002,9 @@ pub fn load_tree_from_memory(e: &mut Engine, this: Ptr<CSpeedTreeRT>, data: u32,
                     let level = e.mem.i32(engine.addr() + 0x108);
                     e.set(this, CSpeedTreeRT::m_nBranchWindLevel, level);
                     let frond_engine = e.get(this, CSpeedTreeRT::m_pFrondEngine);
-                    let frond_level = e.call(0x00b1_8300, &args![frond_engine]).i32();
+                    let frond_level =
+                        typed_call!(FAMILY, 0x00b1_8300, frondengine::level(e, frond_engine))
+                            as i32;
                     e.set(this, CSpeedTreeRT::m_nFrondLevel, frond_level);
                     if e.get(this, CSpeedTreeRT::m_eLeafLodMethod) == 2 {
                         e.set(this, CSpeedTreeRT::m_eLeafLodMethod, 1);

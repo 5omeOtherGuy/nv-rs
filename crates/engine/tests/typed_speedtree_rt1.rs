@@ -20,6 +20,7 @@ const ERROR: u32 = 0x011f_8ba4;
 const POSITION: u32 = 0x011f_8e9c;
 const DIRECTION: u32 = 0x011f_8eac;
 const FORMAT: u32 = 0x00b1_8860;
+const VSPRINTF: u32 = 0x00ec_6cc4;
 const COPY_CHARS: u32 = 0x0044_ccd0;
 const FILE_FINDER: u32 = 0x00af_df20;
 const PARSE_HEADER: u32 = 0x00b2_b550;
@@ -128,7 +129,7 @@ fn tree(e: &mut Engine) -> Ptr<Tree> {
         (Tree::m_pSimpleBillboard, 0x40),
         (Tree::m_pLightingEngine, 0xb0),
         (Tree::m_pWindEngine, 0x44),
-        (Tree::m_pFrondEngine, 0x80),
+        (Tree::m_pFrondEngine, 0x84),
         (Tree::m_pFrondGeometry, 0x200),
         (Tree::m_pTreeSizes, 0x1c),
         (Tree::m_pInstanceRefCount, 4),
@@ -164,6 +165,12 @@ impl TreeDiff for Diff {
                 0x0044_ab90,
                 0x0065_f7f0,
                 0x0082_5c00,
+                // IdvFormatString reaches the Forms string constructor on error paths.
+                0x0068_15c0,
+                0x0044_a7b0,
+                0x0044_a7d0,
+                0x0044_a2c0,
+                0x0044_abf0,
             ])
     }
 
@@ -271,11 +278,10 @@ fn compute_world(e: &mut Engine, extents: [u32; 6]) {
         &[
             0x00b2_c0c0,
             0x00b2_af80,
-            0x00b1_8fd0,
             0x00b3_cf40,
             0x00b2_8480,
             0x00b2_8720,
-            0x00b1_c6d0,
+            0x00b3_1070,
             0x00b2_ed70,
             0x00b3_ccb0,
             0x00b2_8280,
@@ -324,6 +330,20 @@ fn compute() {
                     _ => [ONE, HALF, 0, ONE, ONE, HALF],
                 },
             );
+            let frond = e.get(tree, Tree::m_pFrondEngine).addr();
+            vector(e, frond + 8, 0, 0);
+            let lod = e.mem.alloc(0x18);
+            vector(e, frond + 0x20, lod, 0x18);
+            e.mem.set_u32(frond + 0x30, lod);
+            e.mem.set_u32(frond + 0x68, 1);
+            e.mem.set_u8(0x011f_8eb8, 1);
+            let frond_geometry = e.get(tree, Tree::m_pFrondGeometry).addr();
+            for offset in [0x28, 0x40, 0x58] {
+                vector(e, frond_geometry + offset, 0, 0);
+            }
+            e.register(0x0044_d670, |e, _| ret(e.mem.alloc(8)));
+            e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            stub(e, 0x0040_1030, 0);
             let engine = e.get(tree, Tree::m_pEngine).addr();
             words(e, engine + 0xb0, &[0x1000, 0x10a8]);
             e.mem.set_u32(engine + 0xd8, 0x1234_0007);
@@ -341,8 +361,10 @@ fn compute() {
             if mode >= 2 {
                 let embedded = e.mem.alloc(0x54);
                 let leaves = e.mem.alloc(0x40);
-                let fronds = e.mem.alloc(0x20);
+                let fronds = block(e, 0x20, &[ONE, HALF, THIRD, TENTH, 0, ONE, TENTH, HALF]);
                 words(e, embedded, &[2, leaves, 0, 0, 1, fronds]);
+                let xyz = block(e, 0x18, &[ONE, HALF, THIRD, TENTH, ONE, HALF]);
+                vector(e, frond_geometry + 0x88, xyz, 0x18);
                 e.set(tree, Tree::m_pEmbeddedTexCoords, Ptr::new(embedded));
                 let lighting = e.get(tree, Tree::m_pLightingEngine).addr();
                 e.mem.set_u32(lighting + 0x38, 1);
@@ -361,6 +383,10 @@ fn compute() {
     )
     .stack_bytes(0x40)
     .family(&scene::SCENE)
+    // Geometry lays out its short-vector rows in a separate frame on the typed side.
+    .local_at(0x00b3_36a0, 0, 0x18)
+    .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
+    .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
     .translation_calls_plainly(&[0x00b0_ebb0, 0x00b0_eb30])
     .run()
     .assert_same();
@@ -526,18 +552,14 @@ fn throw_world(e: &mut Engine, typed: bool) {
         ret(a[0])
     });
     stub(e, 0x0064_df10, 0);
-    e.register_double(FORMAT, move |e, a| {
-        let text = if typed {
-            let storage = e.mem.alloc(32);
-            e.mem.set_u32(a[0] + 0x18, 31);
-            e.mem.set_u32(a[0] + 4, storage);
-            storage
+    e.register_double(VSPRINTF, move |e, a| {
+        let text: &[u8] = if typed {
+            b"file error from tree loader"
         } else {
-            e.mem.set_u32(a[0] + 0x18, 15);
-            a[0] + 4
+            b"file error"
         };
-        e.mem.set_cstr(text, b"file error");
-        ret(a[0])
+        e.mem.set_cstr(a[0], text);
+        ret(u32::try_from(text.len()).unwrap())
     });
 }
 
@@ -567,7 +589,7 @@ fn load_tree() {
                     e.mem.set_u32(a[1], 4);
                     ret(1)
                 });
-                stubs(e, &[0x00b1_8300, 0x00b3_7570]);
+                stub(e, 0x00b3_7570, 0);
             } else {
                 stub(e, PARSE_HEADER, 0);
             }
@@ -631,20 +653,18 @@ fn load_tree_from_memory() {
                     0x00b0_97e0,
                     0x00b0_9960,
                     0x00b0_a490,
-                    0x00b1_8340,
                     0x00b2_d090,
                     0x00b2_d2e0,
                     0x00b2_daf0,
                     0x00b0_cd40,
                     0x00b0_d500,
                     0x00b0_d810,
-                    0x00b1_8300,
                     0x00b3_7570,
                 ],
             );
             let mut tags = [
-                8000, 9000, 10000, 11000, 12000, 13000, 15000, 16000, 16013, 16014, 18000, 19000,
-                20000, 21000, 21001, 22000, 0, 8000,
+                8000, 9000, 10000, 11000, 12000, 13000, 13002, 5, 13001, 15000, 16000, 16013,
+                16014, 18000, 19000, 20000, 21000, 21001, 22000, 0, 8000,
             ]
             .into_iter();
             let mut floats = [0.125, 1.75, f64::from_bits(0x7ff8_2000_0000_0000)].into_iter();
@@ -659,7 +679,7 @@ fn load_tree_from_memory() {
                 float_ret(floats.next().unwrap())
             });
             let data = e.mem.alloc(32);
-            e.mem.set_u8(data + 19, 1);
+            e.mem.set_u8(data + 22, 1);
             e.set(
                 tree,
                 Tree::m_eLeafLodMethod,
@@ -667,7 +687,7 @@ fn load_tree_from_memory() {
             );
             let size = match mode {
                 1 => 0,
-                2 => 20,
+                2 => 23,
                 _ => 32,
             };
             vec![data, size]
