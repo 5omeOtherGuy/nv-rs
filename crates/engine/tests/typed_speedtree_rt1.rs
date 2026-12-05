@@ -78,6 +78,7 @@ fn world(e: &mut Engine) {
         0x0101_2000,
         0x0101_6000,
         0x0101_a000,
+        0x0102_2000,
         0x0102_3000,
         0x010a_4000,
         0x010a_5000,
@@ -99,7 +100,13 @@ fn world(e: &mut Engine) {
     }
     e.mem.set_f32(0x0101_2054, -1.0);
     e.mem.set_f32(0x0101_6248, 0.75);
+    e.mem.set_f32(0x0102_295c, -0.5);
     e.mem.set_f32(0x0102_3cd8, 0.8);
+    e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(0x0040_1030, |e, a| {
+        e.mem.free(a[0]);
+        Ret::default()
+    });
     e.mem.set_f32(0x010a_4d88, 0.3);
     e.mem.set_f32(0x011a_d11c, 15.0);
     e.mem.set_f32(0x011a_d120, 45.0);
@@ -137,6 +144,11 @@ fn tree(e: &mut Engine) -> Ptr<Tree> {
         let part = Ptr::new(e.mem.alloc(size));
         e.set(tree, field, part);
     }
+    let geometry = e.get(tree, Tree::m_pLeafGeometry).addr();
+    let lod = e.mem.alloc(0x44);
+    e.mem.set_u32(geometry + 0x2c, lod);
+    e.mem.set_u16(geometry + 0x28, 1);
+    e.mem.set_u8(lod + 0x3c, 1);
     tree
 }
 
@@ -273,14 +285,10 @@ fn compute_world(e: &mut Engine, extents: [u32; 6]) {
             0x00b2_af80,
             0x00b1_8fd0,
             0x00b3_cf40,
-            0x00b2_8480,
-            0x00b2_8720,
             0x00b1_c6d0,
             0x00b2_ed70,
             0x00b3_ccb0,
-            0x00b2_8280,
             0x00b3_c930,
-            0x00b2_7910,
             0x00b2_a210,
             0x00b0_cdd0,
             0x00b0_d5f0,
@@ -325,8 +333,28 @@ fn compute() {
                 },
             );
             let engine = e.get(tree, Tree::m_pEngine).addr();
-            words(e, engine + 0xb0, &[0x1000, 0x10a8]);
-            e.mem.set_u32(engine + 0xd8, 0x1234_0007);
+            let records = e.mem.alloc(2 * 0x54);
+            vector(e, engine + 0xa4, records, 2 * 0x54);
+            for index in 0..2 {
+                let record = records + index * 0x54;
+                words(e, record + 0x30, &[HALF, THIRD, TENTH]);
+                words(e, record + 0x48, &[ONE, HALF, THIRD]);
+            }
+            e.mem.set_u16(engine + 0xd4, 2);
+            e.mem.set_u32(engine + 0xd8, 0x1234_0001);
+            let textures = e.mem.alloc(0x80);
+            e.mem.set_u32(engine + 0xe4, textures);
+            let geometry = e.get(tree, Tree::m_pLeafGeometry).addr();
+            let vertices = e.mem.alloc(0x100);
+            let vertex_table = block(e, 4, &[vertices]);
+            let wind = e.get(tree, Tree::m_pWindEngine).addr();
+            e.mem.set_u32(geometry + 4, wind);
+            e.mem.set_u32(engine + 0xe0, vertex_table);
+            let leaf = block(e, 0x58, &[0, ONE, HALF, THIRD]);
+            let items = block(e, 4, &[leaf]);
+            let list = e.mem.alloc(0x18);
+            vector(e, list, items, 4);
+            e.mem.set_u32(engine + 0xec, list);
             // The wind info `00b37510` reads: leaf factors at `+0x10c` and the strength at
             // `+0x124`. The leaf throw, 180 * (1/3) * (1/3), rounds to 0x41a0_0000 at 24 bits
             // and 0x41a0_0001 at 53.
@@ -360,6 +388,8 @@ fn compute() {
         },
     )
     .stack_bytes(0x40)
+    // Leaf extents use the Forms float-vector constructor and accessors.
+    .ignore_calls(&[0x0068_15c0, 0x0065_de30, 0x0044_abf0])
     .family(&scene::SCENE)
     .translation_calls_plainly(&[0x00b0_ebb0, 0x00b0_eb30])
     .run()
@@ -836,7 +866,7 @@ fn get_camera() {
 }
 
 fn tree_list(e: &mut Engine, trees: &[Ptr<Tree>]) {
-    stubs(e, &[0x00fd_f05c, 0x00fd_f100, 0x00b2_7820]);
+    stubs(e, &[0x00fd_f05c, 0x00fd_f100]);
     let trees: Vec<_> = trees.iter().map(|t| t.addr()).collect();
     let size = 4 * u32::try_from(trees.len()).unwrap();
     let data = block(e, size.max(4), &trees);
@@ -854,7 +884,12 @@ fn set_camera() {
             .setup(|e, c| {
                 world(e);
                 tree_list(e, &[]);
-                stub(e, 0x00b2_7080, 0);
+                let first = |a: &[u32]| f64::from_bits(u64::from(a[0]) | (u64::from(a[1]) << 32));
+                e.register_double(0x00ec_9760, move |_, a| {
+                    float_ret(first(a).atan2(first(&a[2..])))
+                });
+                e.register_double(0x00ec_9f30, move |_, a| float_ret(first(a).cos()));
+                e.register_double(0x00ec_a060, move |_, a| float_ret(first(a).sin()));
                 e.register_double(0x00ec_9610, |_, a| {
                     let bits = u64::from(a[0]) | (u64::from(a[1]) << 32);
                     float_ret(f64::from_bits(bits).asin())
@@ -1153,7 +1188,6 @@ fn set_wind_strength() {
                     e.mem.set_u8(geom.addr() + 0x12, 0x7f);
                 }
             }
-            stub(e, 0x00b2_7820, 0);
             vec![
                 c.f32(1).to_bits(),
                 if c.word(2) == 1 {
@@ -1199,7 +1233,6 @@ fn cpu_leaf_wind_skips_the_rocking_flag() {
         let after = 0x030f_0fec;
         e.mem.set_u32(after + 0x10, 1);
         e.set(t, Tree::m_pWindEngine, Ptr::new(t.addr() + 0x0c));
-        stub(e, 0x00b2_7820, 0);
         vec![after, 0, 0]
     })
     .run()
@@ -1443,7 +1476,6 @@ fn delete_leaf_geometry_data() {
         if c.word(0) == 0 {
             e.set(t, Tree::m_pLeafGeometry, Ptr::NULL);
         }
-        stub(e, 0x00b2_8ed0, 0);
         vec![]
     })
     .run()
@@ -1561,7 +1593,7 @@ fn notify_trees() {
             }
             if c.word(2) != 0 {
                 throw_world(e, c.word(2) == 1);
-                throwing(e, 0x00b2_7820);
+                throwing(e, 0x00fd_f100);
             }
             vec![c.word(0)]
         })
