@@ -2372,9 +2372,16 @@ impl Mem {
             if stretch == [UNMAPPED; STRETCH] {
                 continue;
             }
-            for (i, state) in stretch.iter().enumerate() {
-                if *state == MAPPED || *state == TOUCH {
-                    out.push(((k * STRETCH + i) << PAGE_BITS) as u32);
+            // Again a compare per run of pages, then each page of a run that has one.
+            const RUN: usize = 64;
+            for (r, run) in stretch.chunks_exact(RUN).enumerate() {
+                if run == [UNMAPPED; RUN] {
+                    continue;
+                }
+                for (i, state) in run.iter().enumerate() {
+                    if *state == MAPPED || *state == TOUCH {
+                        out.push(((k * STRETCH + r * RUN + i) << PAGE_BITS) as u32);
+                    }
                 }
             }
         }
